@@ -1,5 +1,7 @@
 package io.quarkus.opentelemetry.runtime.tracing.instrumentation.vertx;
 
+import static io.quarkus.opentelemetry.runtime.tracing.instrumentation.vertx.HttpInstrumenterVertxTracer.printThreadAndCurrentVertxContext;
+
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -33,6 +35,13 @@ public interface InstrumenterVertxTracer<REQ, RESP> extends VertxTracer<SpanOper
             return null;
         }
 
+        String uri = ((io.vertx.core.http.impl.Http1xServerRequest) request).absoluteURI();
+
+        printThreadAndCurrentVertxContext(
+                "InstrumenterVertxTracer.receiveRequest XXXX - uri: " + uri + ", context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null) + ", operation: "
+                        + operation + ", spanKind: " + kind);
+
         Instrumenter<REQ, RESP> instrumenter = getReceiveRequestInstrumenter();
         io.opentelemetry.context.Context parentContext = QuarkusContextStorage.getOtelContext(context);
         if (parentContext == null) {
@@ -57,11 +66,19 @@ public interface InstrumenterVertxTracer<REQ, RESP> extends VertxTracer<SpanOper
             final Throwable failure,
             final TagExtractor<R> tagExtractor) {
 
+        printThreadAndCurrentVertxContext(
+                "InstrumenterVertxTracer.sendResponse XXXX - context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                        + ", spanOperation: "
+                        + (spanOperation != null ? Integer.toString(spanOperation.hashCode()) : null));
+
         if (spanOperation == null) {
             return;
         }
 
         Scope scope = spanOperation.getScope();
+        printThreadAndCurrentVertxContext(
+                "InstrumenterVertxTracer.sendResponse XXXX - scope = " + ((scope != null) ? scope.hashCode() : null));
         if (scope == null) {
             return;
         }
@@ -81,6 +98,9 @@ public interface InstrumenterVertxTracer<REQ, RESP> extends VertxTracer<SpanOper
         } else {
             try (scope) {
                 if (spanOperation.tryEndSpan()) {
+                    printThreadAndCurrentVertxContext("InstrumenterVertxTracer.sendResponse XXXX - tryEndSpan, spanOperaton: "
+                            + (spanOperation != null ? Integer.toString(spanOperation.hashCode()) : null));
+
                     instrumenter.end(spanOperation.getSpanContext(), (REQ) request, (RESP) response, failure);
                 }
             }
@@ -97,6 +117,11 @@ public interface InstrumenterVertxTracer<REQ, RESP> extends VertxTracer<SpanOper
             final String operation,
             final BiConsumer<String, String> headers,
             final TagExtractor<R> tagExtractor) {
+
+        printThreadAndCurrentVertxContext(
+                "InstrumenterVertxTracer.sendRequest XXXX - context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                        + ", operation: " + operation + ", spanKind: " + kind);
 
         if (TracingPolicy.IGNORE == policy) {
             return null;
@@ -133,6 +158,12 @@ public interface InstrumenterVertxTracer<REQ, RESP> extends VertxTracer<SpanOper
             final SpanOperation spanOperation,
             final Throwable failure,
             final TagExtractor<R> tagExtractor) {
+
+        printThreadAndCurrentVertxContext(
+                "InstrumenterVertxTracer.receiveResponse XXXX - context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                        + ", spanOperation: "
+                        + (spanOperation != null ? Integer.toString(spanOperation.hashCode()) : null));
 
         if (spanOperation == null) {
             return;

@@ -8,6 +8,7 @@ import static io.quarkus.opentelemetry.runtime.config.build.OTelBuildConfig.INST
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -38,6 +39,7 @@ import io.quarkus.opentelemetry.runtime.config.runtime.OTelRuntimeConfig;
 import io.smallrye.common.vertx.VertxContext;
 import io.vertx.core.Context;
 import io.vertx.core.MultiMap;
+import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServerRequest;
@@ -45,6 +47,8 @@ import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.impl.HttpRequestHead;
 import io.vertx.core.http.impl.headers.HeadersAdaptor;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
+import io.vertx.core.impl.ContextInternal;
+import io.vertx.core.impl.VertxThread;
 import io.vertx.core.net.SocketAddress;
 import io.vertx.core.spi.observability.HttpRequest;
 import io.vertx.core.spi.observability.HttpResponse;
@@ -108,6 +112,15 @@ public class HttpInstrumenterVertxTracer implements InstrumenterVertxTracer<Http
             final OpenTelemetryVertxTracer.SpanOperation spanOperation,
             final Throwable failure,
             final TagExtractor<R> tagExtractor) {
+
+        String statusMessage = ((io.vertx.core.http.impl.Http1xServerResponse) response).getStatusMessage();
+
+        printThreadAndCurrentVertxContext(
+                "HttpInstrumenterVertxTracer.sendResponse XXXX - statusMessage: " + statusMessage + ", context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                        + ", spanOperation: "
+                        + (spanOperation != null ? Integer.toString(spanOperation.hashCode()) : null));
+
         if (logger.isDebugEnabled()) {
             logger.debugv("http failure: {0}", failure);
         }
@@ -124,9 +137,21 @@ public class HttpInstrumenterVertxTracer implements InstrumenterVertxTracer<Http
             String operation,
             BiConsumer<String, String> headers,
             TagExtractor<R> tagExtractor) {
+
+        String uri = ((io.vertx.core.http.impl.HttpRequestHead) request).absoluteURI();
+        printThreadAndCurrentVertxContext(
+                "HttpInstrumenterVertxTracer.sendRequest XXXX - uri: " + uri + ", context: "
+                        + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                        + ", operation: " + operation + ", spanKind: " + kind);
+
         OpenTelemetryVertxTracer.SpanOperation spanOperation = InstrumenterVertxTracer.super.sendRequest(context, kind, policy,
                 request,
                 operation, headers, tagExtractor);
+
+        printThreadAndCurrentVertxContext(
+                "HttpInstrumenterVertxTracer.sendRequest XXXX - spanOperation was created: "
+                        + (spanOperation != null ? Integer.toString(spanOperation.hashCode()) : null));
+
         if (spanOperation != null) {
             Context runningCtx = spanOperation.getContext();
             if (VertxContext.isDuplicatedContext(runningCtx)) {
@@ -590,5 +615,29 @@ public class HttpInstrumenterVertxTracer implements InstrumenterVertxTracer<Http
             }
         }
         return null;
+    }
+
+    public static void printThreadAndCurrentVertxContext(String prefix) {
+        Thread currentThread = Thread.currentThread();
+        Boolean isVertxThread = null;
+        Boolean isVertxWorker = null;
+
+        if (currentThread instanceof VertxThread) {
+            isVertxThread = true;
+            isVertxWorker = ((VertxThread) currentThread).isWorker();
+        }
+
+        io.vertx.core.Context context = Vertx.currentContext();
+        Boolean isDuplicatedContext = null;
+
+        if (context != null) {
+            isDuplicatedContext = ((ContextInternal) context).isDuplicate();
+        }
+
+        System.out.println(LocalDateTime.now() + " - " + prefix + " - Current thread: " + currentThread.getName()
+                + ", isVertxThread: " + isVertxThread
+                + ", isVertxWorker: " + isVertxWorker + " - Vertx.currentContext(): "
+                + (context != null ? (context.getClass().getName() + "@" + context.hashCode()) : null)
+                + ", isDuplicatedContext: " + isDuplicatedContext);
     }
 }
